@@ -24,14 +24,15 @@ const h=msg=>el('h3',msg);
 function toTime(s){return new Date(s).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false})}
 async function load(){
   try{
-    const m=await fetch('data/meta.json',{cache:'no-cache'}).then(r=>r.json());
+    const m=await fetch('data/meta.json?v=2',{cache:'no-cache'}).then(r=>r.json());
     const b=new Uint8Array(await fetch('data/index.bin?v='+m.sha256,{cache:'default'}).then(r=>{if(!r.ok)throw Error();return r.arrayBuffer()}));
     const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',b)),n=>n.toString(16).padStart(2,'0')).join('');
-    if(m.version!==1||b.length!==m.count*17||digest!==m.sha256)throw Error();
+    if(m.version!==2||!m.feeds||!m.sizes||b.length!==m.count*18||digest!==m.sha256)throw Error();
     meta=m;buf=b;
-    $('kpi').textContent=nf(m.count);$('phCount').textContent=nf(m.count-m.counts[3]);$('ipCount').textContent=nf(m.counts[3]);
+    $('kpi').textContent=nf(m.count);$('phCount').textContent=nf(m.sizes.domain);$('ipCount').textContent=nf(m.sizes.ip);
+    $('hashCount').textContent=nf(m.sizes.file);$('twCount').textContent='含台灣 '+nf(m.sizes.taiwan);
     $('fresh').textContent=toTime(m.updated)+' 更新 · 台北';
-    $('state').textContent=(Date.now()-Date.parse(m.updated)>48*3600000?'索引超過 48 小時':'公開情資索引');
+    $('state').textContent=(Date.now()-Date.parse(m.updated)>48*3600000?'索引超過 48 小時':Object.values(m.feeds).some(s=>!s.ok)?'部分來源更新延遲':'公開情資索引');
   }catch{
     $('state').textContent='無法驗證公開索引';$('fresh').textContent='重新整理頁面再試';
     $('kpi').textContent='—';
@@ -39,8 +40,9 @@ async function load(){
 }
 const loaded=load();
 function shown(ignoreKind=false){
+ const provider=$('provider').value;
  const q=$('q').value.trim().toLowerCase();
- const rr=rows.filter(r=>(ignoreKind||!kind||kind===r.type)&&(filter==='all'||filter===r.status)&&(!q||[r.value,Intel.defang(r.value),r.type,...r.sources].join(' ').toLowerCase().includes(q)));
+ const rr=rows.filter(r=>Intel.byProvider(r,provider)&&(ignoreKind||!kind||kind===r.type)&&(filter==='all'||filter===r.status)&&(!q||[r.value,Intel.defang(r.value),r.type,...r.sources].join(' ').toLowerCase().includes(q)));
  if(order)rr.sort((a,b)=>invert*(order==='n'?a.n-b.n:String(a[order]).localeCompare(String(b[order]),'zh-TW')));
  return rr;
 }
@@ -63,7 +65,7 @@ function byType(){
 function render(){
  $('resultTitle').textContent=isDemo?'比對範例':'比對結果';
  $('summary').textContent=notes;
- $('footnote').textContent=isDemo?'示範清單含兩筆模擬命中，不代表真實威脅。點選任一列查看依據。':'比對以完整主機名稱為準。清單未命中不代表安全。';
+ $('footnote').textContent=isDemo?'示範清單含兩筆模擬命中，不代表真實威脅。點選任一列查看依據。':'網域比對完整主機名稱。台灣涉詐歷史紀錄只提示查證，清單未命中不代表安全。';
  const result=shown();$('export').disabled=$('digest').disabled=!result.length;byType();
  const tabs=$('filters');tabs.replaceChildren();
  for(const [key,label] of Object.entries(types)){
@@ -97,7 +99,8 @@ function render(){
  }
 }
 function paragraphEmpty(){return el('p',!rows.length?'貼上內容或載入範例，開始第一筆比對。':'這組條件沒有符合的指標，請調整搜尋或篩選。','empty')}
-function resetView(){kind='';filter='all';order='';page=0;$('q').value=''}
+function resetView(){$('provider').value='';kind='';filter='all';order='';page=0;$('q').value=''}
+$('provider').onchange=()=>{page=0;filter='all';kind='';render()};
 $('q').oninput=()=>{page=0;render()};
 function editor(){
  const s=$('paste').value;
@@ -124,13 +127,13 @@ async function run(example=false,jump=true){
    const out=[];
    for(let i=0;i<parsed.rows.length;i+=128){
      if(generation!==seq)return;
-     out.push(...await Promise.all(parsed.rows.slice(i,i+128).map(r=>Intel.match(r,buf,example?exampleWatch:watch,example))));
+     out.push(...await Promise.all(parsed.rows.slice(i,i+128).map(r=>Intel.match(r,buf,example?exampleWatch:watch,example,meta?.feeds))));
    }
    if(generation!==seq)return;
    isDemo=example;rows=out;resetView();
    notes=nf(rows.length)+' 個不重複指標 · '+nf(rows.reduce((s,r)=>s+r.n-1,0))+' 筆重複';
    if(parsed.ignored)notes+=' · '+nf(parsed.ignored)+' 行未辨識';
-   coverageNote=[parsed.skipped?'已達 3,000 個指標上限，請拆分檔案後再比對。':'',!buf?'索引載入失敗，僅顯示本機清單和可辨識的欄位。':''].filter(Boolean).join(' ');
+   coverageNote=[parsed.skipped?'已達 3,000 個指標上限，請拆分檔案後再比對。':'',!buf?'索引載入失敗，僅顯示本機清單和可辨識的欄位。':Object.values(meta.feeds).some(s=>!s.ok)?'部分來源更新延遲，請查看資料來源。':''].filter(Boolean).join(' ');
    notify(coverageNote);render();
    if(jump&&$('results').getBoundingClientRect().top>innerHeight*.63)$('results').scrollIntoView({block:'start',behavior:'smooth'});
  }catch(e){notify(e.message)}
@@ -243,7 +246,33 @@ $('export').onclick=()=>{
  const choices=el('div',null,'row');choices.append(btn('下載 CSV',()=>exportFile('csv'),'primary'),btn('下載 JSON',()=>exportFile('json')));
  open('匯出'+(isDemo?'範例':'篩選結果'),paragraph('包含所有符合目前條件的 '+shown().length+' 筆指標。即使遮罩後，IP 與網域仍可能具有敏感性。'),label,choices)
 };
-$('help').onclick=()=>open('如何比對指標',h('01　貼入或匯入'),paragraph('接受 UTF-8 純文字、CSV、JSON 或日誌，每批 2 MB 以內，最多 3,000 個不同的指標。支援 IPv4、IPv6、網域、HTTP(S)、MD5、SHA-1、SHA-256 和常見的 hxxp、[.] 寫法。'),h('02　核對來源'),paragraph('按下開始比對或 ⌘ / Ctrl + Enter。網址會抽出主機名稱比對，不會連線到該網址。雜湊與 IPv6 需另加自訂清單。依狀態與指標類型篩選，點選結果可回到原文行號。'),h('03　匯出與清除'),paragraph('「調查摘要」只複製統計。「匯出結果」可另存目前篩選的指標。清空輸入不會移除自訂清單，請另按移除清單或重新整理分頁。'));
+$('help').onclick=()=>open('如何比對指標',h('01　貼入或匯入'),paragraph('接受 UTF-8 純文字、CSV、JSON 或日誌，每批 2 MB 以內，最多 3,000 個不同的指標。支援 IPv4、IPv6、網域、HTTP(S)、MD5、SHA-1、SHA-256 和常見的 hxxp、[.] 寫法。'),h('02　核對來源'),paragraph('按下開始比對或 ⌘ / Ctrl + Enter。網址會抽出主機名稱比對，不會連線到該網址。雜湊比對 ESET 研究資料，IPv6 需另加自訂清單。依狀態與指標類型篩選，點選結果可回到原文行號。'),h('03　匯出與清除'),paragraph('「調查摘要」只複製統計。「匯出結果」可另存目前篩選的指標。清空輸入不會移除自訂清單，請另按移除清單或重新整理分頁。'));
 $('privacy').onclick=()=>open('本機處理範圍',paragraph('比對程式在分頁內處理文字、檔案和自訂清單，不把它們寫入網址或瀏覽器資料庫。Cloudflare 代理可能另加入網站統計腳本。機密資料請在受信任的離線環境處理。'),paragraph('只有在你確認並點選外部查詢時，選定的主機名稱、IP 或雜湊才會交給該服務。下載檔與剪貼簿請自行保管。'));
-$('sources').onclick=()=>open('資料來源與涵蓋範圍',paragraph(meta?'本次索引時間　'+new Date(meta.updated).toLocaleString('zh-TW',{timeZone:'Asia/Taipei'})+'（台北）':'公開索引未就緒。'),link('PhishIndex','https://github.com/PhishIndex/phishindex-blocklist'),paragraph(meta?'惡意網域 '+nf(meta.counts[0])+' 筆、IP 記錄服務 '+meta.counts[1]+' 筆、短網址服務 '+meta.counts[2]+' 筆。只比對完整主機名稱，不推論父網域或其他子網域。':'網域與短網址清單。'),link('IPsum','https://github.com/stamparm/ipsum'),paragraph('只收錄至少三份來源提及的公開 IPv4。次數代表重疊來源數，不等於惡意機率。'),paragraph('索引約每六小時重建，保留來源識別與 SHA-256 的前 128 位元。經過正規化及去重，含 PhishDestroy、PhishTank 與 URLAbuse 等上游資料。'),link('URLAbuse · CC BY 4.0','https://creativecommons.org/licenses/by/4.0/'),link('PhishIndex 授權','data/PhishIndex-LICENSE.txt'),link('其他授權','data/external_licenses.txt'));
+$('sources').onclick=()=>{
+ const list=el('div',null,'feedStats');
+ const refs=[
+   ['npa','警政署 165','https://data.gov.tw/dataset/176455'],
+   ['adi','數位產業署','https://data.gov.tw/dataset/165027'],
+   ['eset','ESET 檔案雜湊','https://github.com/eset/malware-ioc'],
+   ['phish','PhishIndex 網域','https://github.com/PhishIndex/phishindex-blocklist'],
+   ['logger','PhishIndex IP 記錄服務','https://github.com/PhishIndex/phishindex-blocklist'],
+   ['short','PhishIndex 短網址','https://github.com/PhishIndex/phishindex-blocklist'],
+   ['ipsum','IPsum','https://github.com/stamparm/ipsum']
+ ];
+ for(const [name,label,url] of refs){
+   const f=meta?.feeds[name],row=el('div');
+   const period=f?.detail?.first?' · 紀錄 '+f.detail.first+' 至 '+f.detail.last:'';
+   const checked=f?.checked?(f.ok?'已擷取 ':'沿用 ')+toTime(f.checked):'未載入';
+   row.append(link(label,url),el('strong',f?nf(f.count):'—'),el('small',checked+period,f?.ok?'':'delayed'));list.append(row);
+ }
+ const hash=meta?.feeds.eset.detail;
+ open('資料來源與涵蓋範圍',paragraph('台北時間每天 02:23、08:23、14:23、20:23 排程更新。以下是成功擷取時間，來源本身可能較久才更新。各來源可重疊。'),list,
+   paragraph(meta?nf(meta.sizes.multiple)+' 個指標有兩個以上公開來源收錄。IPsum 收錄兩份清單重疊的 IPv4 時只標「需留意」，三份以上列為清單命中。':'目前無法驗證索引。'),
+   link('每週收錄量紀錄','data/weekly.json'),h('台灣歷史紀錄'),paragraph('僅核對完整網域，省略路徑、萬用字元及部分共用服務。歷史紀錄無法判斷域名目前的持有人或使用狀態。'),
+   paragraph('警政署 2026「165反詐騙諮詢專線_遭停止解析涉詐網站」及數位發展部數位產業署 2026「數位發展部數位產業署聲請詐騙網域名稱停止解析網址清單」依政府資料開放授權條款第 1 版釋出，遵守條款者得利用。'),
+   link('政府資料開放授權條款與顯名聲明','data/NOTICE.txt'),
+   h('檔案與網域'),paragraph(hash?.['.sha256']?'ESET 研究清單含 MD5 '+nf(hash['.md5'])+'、SHA-1 '+nf(hash['.sha1'])+'、SHA-256 '+nf(hash['.sha256'])+' 筆。同一檔案可能有三種雜湊。':'ESET 僅比對公開研究中的檔案雜湊。'),
+   paragraph('PhishIndex 包含 PhishDestroy、PhishTank 與 URLAbuse 等上游資料。短網址本身不代表惡意。'),
+   link('ESET 授權','data/ESET-LICENSE.txt'),link('URLAbuse · CC BY 4.0','https://creativecommons.org/licenses/by/4.0/'),link('PhishIndex 授權','data/PhishIndex-LICENSE.txt'),link('其他授權','data/external_licenses.txt'));
+};
 editor();run(true,false);

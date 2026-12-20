@@ -1,8 +1,16 @@
 const {test}=require('node:test'),a=require('node:assert/strict'),I=require('../core.js'),fs=require('node:fs'),crypto=require('node:crypto');
 const db=fs.readFileSync('./data/index.bin'),meta=JSON.parse(fs.readFileSync('./data/meta.json'));
 test('validated snapshot, unique ordered keys and aligned metadata',()=>{
-  a.equal(db.length,17*meta.count);a.equal(crypto.createHash('sha256').update(db).digest('hex'),meta.sha256);
-  a.equal(meta.count,meta.counts.reduce((x,y)=>x+y));for(let i=17;i<db.length;i+=17)a.ok(db.compare(db,i,i+16,i-17,i-1)<0)
+  a.equal(db.length,18*meta.count);a.equal(crypto.createHash('sha256').update(db).digest('hex'),meta.sha256);
+  a.equal(meta.version,2);a.equal(meta.count,meta.sizes.ip+meta.sizes.file+meta.sizes.domain);
+  const flags=Object.keys(meta.feeds).map(()=>0);
+  for(let i=0;i<db.length;i+=18){
+    if(i)a.ok(db.compare(db,i,i+16,i-18,i-2)<0);
+    a.ok(db[i+16]&&db[i+16]<128);
+    if(db[i+16]&8)a.ok(db[i+17]>=2);
+    for(let bit=0;bit<7;bit++)if(db[i+16]&(1<<bit))flags[bit]++;
+  }
+  a.deepEqual(flags,['phish','logger','short','ipsum','npa','adi','eset'].map(n=>meta.feeds[n].count));
 });
 test('refanged pasted data and retained lines',()=>{
  const p=I.parse('login: example.org.\nEXAMPLE[.]org\n  hxxps[:]//WWW[.]example[.]net/a\n10.2.2.2\n192.0.2.4:80');
@@ -18,7 +26,7 @@ test('public index exact match, subdomain scope, shorteners are contextual',asyn
 });
 test('custom match and no safety claims on missing coverage',async()=>{
  const v='a'.repeat(64);const h=I.classify(v);
- a.equal((await I.match(h,db,new Set())).status,'unknown');a.equal((await I.match(h,db,new Set([v]))).status,'hit');
+ a.equal((await I.match(h,db,new Set())).status,'miss');a.equal((await I.match(h,db,new Set([v]))).status,'hit');
  a.equal((await I.match(I.classify('8.8.8.8'),null,new Set())).status,'unknown')
 });
 test('private and reserved examples stay separate',async()=>{
@@ -104,4 +112,30 @@ test('source ranges use UTF-16 indices aligned with browser textarea',()=>{
   a.equal(text.slice(...I.sourceRange(text,2)),'🔎 demo');
   a.equal(text.slice(...I.sourceRange(text,3)),'last');
   a.equal(I.sourceRange(text,4),null);
+});
+
+const record=async (value,mask,n=0)=>Buffer.concat([Buffer.from((await I.hash(value)).slice(0,16)),Buffer.from([mask,n])]);
+test('history alone is contextual and a multi-source hit retains every reason',async()=>{
+  const h='unit.safety.info',r=I.classify(h);
+  const notice=await I.match(r,await record(h,48),new Set());
+  a.equal(notice.status,'notice');a.equal(notice.sources.length,2);
+  a.ok(I.byProvider(notice,'tw'));a.ok(I.byProvider(notice,'multi'));
+  const overlap=await I.match(r,await record(h,17),new Set([h]));
+  a.equal(overlap.status,'hit');a.equal(overlap.sources.length,3);
+  a.match(overlap.reason,/歷史/);a.match(overlap.reason,/PhishIndex/);
+  a.equal(I.breakdown([overlap]).overlap,1);
+});
+test('ESET exact file hash matches and unavailable coverage is disclosed',async()=>{
+ for(const n of [32,40,64]){
+   const h='1'.repeat(n),r=I.classify(h);
+   const hit=await I.match(r,await record('file:'+h,64),new Set());
+   a.equal(hit.status,'hit');a.ok(I.byProvider(hit,'eset'));
+   const unavailable=await I.match(r,new Uint8Array(),new Set(),false,{eset:{ok:false,count:0}});
+   a.equal(unavailable.status,'unknown');
+ }
+});
+test('two IP sources are a notice, three are a hit, IPv6 stays out of scope',async()=>{
+ const h='8.8.8.8',r=I.classify(h);
+ for(const [n,status] of [[2,'notice'],[3,'hit']])a.equal((await I.match(r,await record(h,8,n),new Set())).status,status);
+ a.equal((await I.match(I.classify('2606:4700:4700::1111'),db,new Set())).status,'unknown');
 });

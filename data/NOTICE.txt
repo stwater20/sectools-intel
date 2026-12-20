@@ -1,0 +1,13 @@
+政府資料顯名聲明
+
+內政部警政署 2026 年「165反詐騙諮詢專線_遭停止解析涉詐網站」CSV 版
+https://data.gov.tw/dataset/176455
+
+數位發展部數位產業署 2026 年「數位發展部數位產業署聲請詐騙網域名稱停止解析網址清單」JSON 版
+https://data.gov.tw/dataset/165027
+
+此開放資料依政府資料開放授權條款 (Open Government Data License) 進行公眾釋出，使用者於遵守本條款各項規定之前提下，得利用之。
+政府資料開放授權條款第 1 版 https://data.gov.tw/license
+
+本服務擷取有日期的完整網域欄位，正規化、過濾、去重及轉換成摘要索引。各資料版本與取用時間見 meta.json，資料提供機關未對本服務背書。
+ESET malware-ioc 的檔案雜湊依 BSD-2-Clause 使用，詳見 ESET-LICENSE.txt。

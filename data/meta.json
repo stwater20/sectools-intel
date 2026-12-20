@@ -1,18 +1,69 @@
 {
-  "version": 1,
-  "updated": "2026-12-20T06:17:00+00:00",
-  "count": 269810,
-  "counts": [
-    250248,
-    47,
-    38,
-    19477
-  ],
-  "sha256": "3ca383a5f4df8844fbc302dc0fc7a9d6e8fd3615d195a547ba9bf2250d78ec96",
-  "sources": [
-    "https://raw.githubusercontent.com/PhishIndex/phishindex-blocklist/main/Data/Malicious%20Domains/txt/all_domains.txt",
-    "https://raw.githubusercontent.com/PhishIndex/phishindex-blocklist/main/Data/IP%20Logger%20Domains/ip_logger_domains.txt",
-    "https://raw.githubusercontent.com/PhishIndex/phishindex-blocklist/main/Data/URL%20Shorteners/url_shorteners.txt",
-    "https://raw.githubusercontent.com/stamparm/ipsum/master/ipsum.txt"
-  ]
+  "version": 2,
+  "updated": "2026-12-20T07:05:00+00:00",
+  "count": 419085,
+  "sizes": {
+    "ip": 42916,
+    "file": 18486,
+    "domain": 357683,
+    "taiwan": 107479,
+    "multiple": 344
+  },
+  "feeds": {
+    "phish": {
+      "count": 250238,
+      "detail": {},
+      "checked": "2026-12-20T07:04:55+00:00",
+      "ok": true
+    },
+    "logger": {
+      "count": 51,
+      "detail": {},
+      "checked": "2026-12-20T07:04:53+00:00",
+      "ok": true
+    },
+    "short": {
+      "count": 39,
+      "detail": {},
+      "checked": "2026-12-20T07:04:53+00:00",
+      "ok": true
+    },
+    "ipsum": {
+      "count": 42916,
+      "detail": {
+        "two": 23439
+      },
+      "checked": "2026-12-20T07:04:54+00:00",
+      "ok": true
+    },
+    "npa": {
+      "count": 105973,
+      "detail": {
+        "first": "2025-12",
+        "last": "2026-11"
+      },
+      "checked": "2026-12-20T07:05:00+00:00",
+      "ok": true
+    },
+    "adi": {
+      "count": 1731,
+      "detail": {
+        "first": "2023-06",
+        "last": "2026-10"
+      },
+      "checked": "2026-12-20T07:04:54+00:00",
+      "ok": true
+    },
+    "eset": {
+      "count": 18486,
+      "detail": {
+        ".md5": 6162,
+        ".sha1": 6162,
+        ".sha256": 6162
+      },
+      "checked": "2026-12-20T07:04:54+00:00",
+      "ok": true
+    }
+  },
+  "sha256": "90173323bd433ae088eab2ff4b5b42731dd0765d779c6d85bd7f463aca00baa4"
 }

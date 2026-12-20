@@ -80,33 +80,55 @@ const Intel = (() => {
     return {rows:[...found.values()],total,ignored,skipped};
   }
   function find(buf,hash) {
-    let lo=0, hi=buf.length/17-1;
+    let lo=0, hi=buf.length/18-1;
     while(lo<=hi){const mid=(lo+hi)>>>1;let diff=0;
-      for(let i=0;i<16;i++){diff=hash[i]-buf[mid*17+i];if(diff!==0)break}
-      if(!diff)return buf[mid*17+16];if(diff>0)lo=mid+1;else hi=mid-1;
+      for(let i=0;i<16;i++){diff=hash[i]-buf[mid*18+i];if(diff!==0)break}
+      if(!diff)return buf[mid*18+16]|(buf[mid*18+17]<<8);if(diff>0)lo=mid+1;else hi=mid-1;
     }return 0;
   }
   async function hash(s){return new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s)))}
-  async function match(r,buf,local,example=false){
-    const sources=[];let status='miss', reason='不在這份清單中，仍需其他證據確認。';
-    const localHit=local.has(r.value)||local.has(r.host);
-    const address=r.host;
-    if(localHit){sources.push(example?'示範清單':'自訂清單');status='hit';reason=(local.has(r.value)?'完整指標':'主機名稱')+'符合'+sources[0]+'。'}
-    if(!r.private&&address&&!address.includes(':')){
-      const val=buf?find(buf,await hash(address)):0;
-      if(val>0){
-        sources.push(val>=7?'IPsum × '+(val-4):'PhishIndex');
-        if(!localHit){
-          status=val===3?'notice':'hit';
-          reason=val>=7?'IPsum 的 '+(val-4)+' 份來源收錄這個 IP。':val===3?'這是短網址服務。短網址本身不代表惡意。':val===2?'PhishIndex 將此主機列為 IP 記錄服務。':'主機名稱與 PhishIndex 的惡意網域清單完全相符。';
-        }
-      }else if(!localHit&&!buf){status='unknown';reason='公開索引尚未就緒，請稍後再試。'}
-    }else if(!localHit){
-      if(r.private){status='local';reason='私有、保留或文件範例位址，略過公開清單。'}
-      else if(local.size===0){status='unknown';reason='這類指標需要匯入自訂清單才能比對。'}
-      else reason='只在自訂清單比對，沒有相符項目。';
+  async function match(r,buf,local,example=false,feeds=null){
+    const sources=[],notes=[];
+    let status='miss';
+    const localHit=local.has(r.value)||!!r.host&&local.has(r.host);
+    if(localHit){
+      sources.push(example?'示範清單':'自訂清單');status='hit';
+      notes.push((local.has(r.value)?'完整指標':'主機名稱')+'符合'+sources[0]+'。');
     }
-    return {...r,status,reason,sources}
+    const isFile=['MD5','SHA-1','SHA-256'].includes(r.type);
+    const address=isFile?'file:'+r.value:r.host;
+    const isIP=/^\d+(\.\d+){3}$/.test(address);
+    if(r.private||(!isFile&&address.includes(':'))){
+      if(!localHit){
+        if(r.private){status='local';notes.push('私有、保留或文件範例位址，略過公開清單。');}
+        else if(!local.size){status='unknown';notes.push('IPv6 需要匯入自訂清單才能比對。');}
+        else notes.push('IPv6 只在自訂清單比對，沒有相符項目。');
+      }
+    }else if(!buf){
+      if(!localHit)status='unknown';
+      notes.push('無法驗證公開索引，未查詢公開清單。');
+    }else{
+      const val=find(buf,await hash(address)),mask=val&255,score=val>>>8;
+      const add=(label,reason,hit=false)=>{
+        sources.push(label);notes.push(reason);
+        if(hit)status='hit';else if(status!=='hit')status='notice';
+      };
+      if(mask&1)add('PhishIndex','完整主機名稱出現在 PhishIndex 的惡意網域清單。',true);
+      if(mask&2)add('PhishIndex · IP 記錄','該服務可以記錄點擊者的 IP。',true);
+      if(mask&4)add('PhishIndex · 短網址','短網址服務可隱藏目的地，本身不代表惡意。');
+      if(mask&8)add('IPsum × '+score,'IPsum 有 '+score+' 份來源收錄這個 IPv4。'+(score===2?'兩份重疊僅列為需留意。':''),score>=3);
+      if(mask&16)add('警政署 165','網域曾列入警政署 165 涉詐網站停止解析紀錄。');
+      if(mask&32)add('數位產業署','網域曾列入數位產業署通報的電商涉詐停止解析清單。');
+      if(mask&48)notes.push('歷史紀錄不代表目前仍受管制或有害，請查證最新用途。');
+      if(mask&64)add('ESET','完整的 '+r.type+' 值與 ESET 研究發布的檔案雜湊相符。請結合檔案來源與其他證據判讀。',true);
+      const relevant=isFile?['eset']:isIP?['ipsum']:['phish','logger','short','npa','adi'];
+      if(feeds&&relevant.some(k=>!feeds[k]?.ok)){
+        if(!localHit&&relevant.every(k=>!feeds[k]?.count))status='unknown';
+        notes.push('部分相關來源延遲或未載入，請查看資料來源與涵蓋範圍。');
+      }
+      if(status==='miss')notes.push('在可用清單未找到相符項目，仍需其他證據確認。');
+    }
+    return {...r,status,reason:notes.join(''),sources};
   }
   function redacted(row){
     if(row.type!=='URL')return row.value;
@@ -123,7 +145,7 @@ const Intel = (() => {
       total+=r.n;
       counts.set(r.type,1+(counts.get(r.type)||0));states[r.status]++;
       const watch=r.sources.some(s=>s==='自訂清單'||s==='示範清單');
-      const list=r.sources.some(s=>s==='PhishIndex'||s.startsWith('IPsum'));
+      const list=r.sources.some(s=>s!=='自訂清單'&&s!=='示範清單');
       if(watch)custom++;
       if(list)publicMatches++;
       if(watch&&list)overlap++;
@@ -136,7 +158,7 @@ const Intel = (() => {
       '目前篩選共 '+b.unique+' 個指標，出現 '+b.total+' 次，重複 '+(b.total-b.unique)+' 次。',
       b.counts.map(([k,n])=>k+' '+n).join('　'),
       '命中 '+b.states.hit+'　需留意 '+b.states.notice+'　未命中 '+b.states.miss+'　保留位址 '+b.states.local+'　未涵蓋 '+b.states.unknown,
-      '公開清單收錄 '+b.publicMatches+'（含短網址服務）　'+(sample?'示範':'自訂')+'清單收錄 '+b.custom+'　兩者重疊 '+b.overlap,
+      '公開清單收錄 '+b.publicMatches+'（含歷史紀錄與短網址）　'+(sample?'示範':'自訂')+'清單收錄 '+b.custom+'　兩者重疊 '+b.overlap,
       '清單收錄不等於惡意，未命中也不代表安全。'].join('\n');
   }
   function sourceRange(text,line){
@@ -145,6 +167,13 @@ const Intel = (() => {
     const end=text.indexOf('\n',start);
     return [start,end<0?text.length:end];
   }
-  return {summaryText,breakdown,sourceRange,classify,refang,defang,parse,find,match,redacted,exportRows,csv,csvCell,hash}
+  function byProvider(r,provider){
+    if(!provider)return true;
+    const groups=new Set(r.sources.map(s=>s.startsWith('PhishIndex')?'phish':s.startsWith('IPsum')?'ipsum':
+      s==='警政署 165'?'npa':s==='數位產業署'?'adi':s==='ESET'?'eset':'local'));
+    if(provider==='multi')return [...groups].filter(k=>k!=='local').length>1;
+    return provider==='tw'?(groups.has('npa')||groups.has('adi')):groups.has(provider);
+  }
+  return {byProvider,summaryText,breakdown,sourceRange,classify,refang,defang,parse,find,match,redacted,exportRows,csv,csvCell,hash}
 })();
 if(typeof module!=='undefined')module.exports=Intel;
