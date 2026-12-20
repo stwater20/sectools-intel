@@ -29,3 +29,79 @@ test('defanged export strips URL credentials, fragments and paths',async()=>{
  const csv=I.csv(I.exportRows([r]));a.match(csv,/hxxps/);a.doesNotMatch(csv,/abc|private|xyz|#id/);a.equal(I.csvCell('=1+1'),'"\'=1+1"')
 });
 test('bounded intake',()=>{a.equal(I.parse('example.net\nexample.org',1).skipped,1);a.throws(()=>I.parse('a'.repeat(2100001)))})
+test('CSV columns isolate unquoted URLs and preserve quoted comma paths and line numbers',()=>{
+  const p=I.parse('url,host,ip\nhttps://example.org/login,bad.site,192.0.2.1\n"https://example.org/a,b!",bad.site,192.0.2.2');
+  a.deepEqual(p.rows.map(x=>x.value),['https://example.org/login','bad.site','192.0.2.1','https://example.org/a,b!','192.0.2.2']);
+  a.deepEqual(p.rows[1].lines,[2,3]);
+  a.deepEqual(I.parse('https://example.org,bad.site').rows.map(r=>r.value),['https://example.org/','bad.site']);
+  a.deepEqual(I.parse('{"url":"https://example.org/a,b","ip":"192.0.2.4"}').rows.map(r=>r.value),['https://example.org/a,b','192.0.2.4']);
+});
+test('a standalone URL retains significant trailing punctuation for exact matches',async()=>{
+  const url='https://example.org/a(b)?sig=abc!';
+  const p=I.parse(url+'\n'+url.slice(0,-1));
+  a.equal(p.rows.length,2);
+  a.equal((await I.match(p.rows[0],db,new Set([url]))).status,'hit');
+  a.notEqual((await I.match(p.rows[1],db,new Set([url]))).status,'hit');
+});
+test('display and safe export keep domains beginning with http intact',async()=>{
+  a.equal(I.defang('httpbin.org'),'httpbin[.]org');
+  a.equal(I.defang('https://httpbin.org/'),'hxxps://httpbin[.]org/');
+  const r=await I.match(I.parse('httpbin.org').rows[0],db,new Set());
+  a.equal(I.exportRows([r])[0].indicator,'httpbin[.]org');
+});
+test('IPv4-mapped IPv6 is atomic, normalized and private, even inside text',()=>{
+  const p=I.parse('::ffff:192.168.1.2\n[::ffff:c0a8:102]\nsource ::ffff:192.168.1.2\nsource [::ffff:192.168.1.2]:443');
+  a.equal(p.rows.length,1);
+  a.equal(p.rows[0].n,4);
+  a.equal(p.rows[0].value,'::ffff:c0a8:102');
+  a.equal(p.rows[0].private,true);
+  a.equal(p.rows[0].type,'IPv6');
+});
+function appHarness(){
+  const vm=require('node:vm');
+  const nodes=new Map();
+  function fake(tag){
+    return {tag,value:'',children:[],attrs:{},append(...xs){this.children.push(...xs)},
+      replaceChildren(...xs){this.children=xs},setAttribute(k,v){this.attrs[k]=v},
+      showModal(){this.open=true},focus(){},isConnected:true};
+  }
+  const getElementById=id=>{if(!nodes.has(id))nodes.set(id,fake(id));return nodes.get(id)};
+  const ctx=vm.createContext({document:{getElementById,createElement:fake},Intel:I,fetch:()=>new Promise(()=>{})});
+  vm.runInContext(fs.readFileSync('./app.js','utf8'),ctx);
+  return {ctx,get:getElementById};
+}
+test('an older file read cannot overwrite changed input or a more recent file',async()=>{
+  const {ctx,get}=appHarness();
+  let resolve;
+  const file={size:100,text:()=>new Promise(r=>{resolve=r})};
+  const pending=ctx.readFile(file);
+  get('paste').value='';get('paste').oninput();
+  resolve('old.example');await pending;
+  a.equal(get('paste').value,'');
+  const again=ctx.readFile(file);
+  await ctx.readFile({size:20,text:async()=>'new.example'});
+  resolve('old-again.example');await again;
+  a.equal(get('paste').value,'new.example');
+});
+test('custom list textarea opts out of autocomplete and text assistance',()=>{
+  const {get}=appHarness();get('custom').onclick();
+  const input=get('body').children.find(e=>e.tag==='textarea');
+  a.equal(input.autocomplete,'off');a.equal(input.spellcheck,false);
+  for(const name of ['data-gramm','data-gramm_editor','data-enable-grammarly'])a.equal(input.attrs[name],'false');
+});
+
+test('handoff uses only counters and handles overlapping sources',()=>{
+  const rows=[{n:3,type:'URL',value:'https://secret.example/account?q=private',sources:['PhishIndex','自訂清單'],status:'hit'},
+    {n:2,type:'URL',value:'private',sources:['PhishIndex'],status:'notice'}];
+  const counts=I.breakdown(rows);
+  a.equal(counts.total,5);a.equal(counts.overlap,1);a.equal(counts.publicMatches,2);
+  a.deepEqual(counts.counts,[['URL',2]]);
+  a.doesNotMatch(I.summaryText(rows,false),/secret|account|private|https/);
+  a.match(I.summaryText(rows,true),/示範摘要/);
+});
+test('source ranges use UTF-16 indices aligned with browser textarea',()=>{
+  const text='中文\n🔎 demo\nlast';
+  a.equal(text.slice(...I.sourceRange(text,2)),'🔎 demo');
+  a.equal(text.slice(...I.sourceRange(text,3)),'last');
+  a.equal(I.sourceRange(text,4),null);
+});

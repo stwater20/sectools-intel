@@ -1,16 +1,18 @@
 /* Local indicator normalization. No lookup URL is fetched from this module. */
 'use strict';
 const Intel = (() => {
-  const rx = /(?:https?|hxxps?)(?::|\[:\])\/\/[^\s<>"'，；。、（）【】]+|(?<![\da-z_-])(?:[a-f\d]{64}|[a-f\d]{40}|[a-f\d]{32})(?![a-z\d_-])|(?<![\w.:])\[?(?:[a-f\d]{0,4}:){2,7}[a-f\d]{0,4}\]?(?![\w:])|(?<![\w.-])(?:[a-z\d_-]{1,63}\.){1,64}(?:[a-z]{2,63}|xn--[a-z0-9-]+|\d{1,3})(?![\w-]|\.[\w-])/gi;
+  const rx = /(?:https?|hxxps?)(?::|\[:\])\/\/[^\s<>"'，；。、（）【】]+|(?<![\da-z_-])(?:[a-f\d]{64}|[a-f\d]{40}|[a-f\d]{32})(?![a-z\d_-])|(?<![\w.:])\[?(?:[a-f\d]{0,4}:){2,7}(?:(?:\d{1,3}\.){3}\d{1,3}|[a-f\d]{0,4})(?!\.\d)\]?(?![\w:])|(?<![\w.-])(?:[a-z\d_-]{1,63}\.){1,64}(?:[a-z]{2,63}|xn--[a-z0-9-]+|\d{1,3})(?![\w-]|\.[\w-])/gi;
   const refang = s => s.replace(/\[\.\]|\(\.\)|\[\s*dot\s*\]|。(?=[a-z0-9])/ig,'.').replace(/\[:\]/g,':').replace(/\bhxxp(s?):\/\//gi,'http$1://');
-  const defang = s=>s.replace(/^http/,'hxxp').replace(/\./g,'[.]');
+  const defang = s=>s.replace(/^http(?=s?:\/\/)/i,'hxxp').replace(/\./g,'[.]');
   const private4=s=>/^(?:0|10|127)\.|^192\.168\.|^169\.254\.|^172\.(?:1[6-9]|2\d|3[01])\.|^100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|^192\.0\.(?:0|2)\.|^198\.(?:18|19)\.|^198\.51\.100\.|^203\.0\.113\.|^(?:22[4-9]|23\d|24\d|25[0-5])\./.test(s);
   function classify(s){
-    s=refang(s.trim()).replace(/[},。;!?，、)]+$/g,'');
+    s=refang(s.trim());
+    // Path and query punctuation are significant in exact URL watchlists.
+    if(!/^https?:\/\//i.test(s))s=s.replace(/[},。;!?，、)]+$/g,'');
     if(!s||s.length>4096)return null;
     const raw=s.toLowerCase();
     if(/^[\da-f]+$/.test(raw)&&[32,40,64].includes(raw.length))return {type:({32:'MD5',40:'SHA-1',64:'SHA-256'})[raw.length],value:raw,host:'',private:false};
-    if(!raw.includes('.')&&raw.includes(':')&&!raw.includes('/')){
+    if(raw.includes(':')&&!raw.includes('/')&&(!raw.includes('.')||raw.indexOf(':')!==raw.lastIndexOf(':'))){
       try{const v=new URL('http://['+raw.replace(/^\[|\]$/g,'')+']/').hostname.slice(1,-1);
         if(!v.includes(':'))return null;
         return {type:'IPv6',value:v,host:v,private:/^(::(?:1|ffff:.*)?|f[cd].*|fe[89ab].*|ff.*|2001:db8:.*)$/.test(v)};
@@ -36,6 +38,21 @@ const Intel = (() => {
       return {type:isURL?'URL':ipv4?'IPv4':'網域',value:val,host:h,private:!!local,flags};
     }catch{return null}
   }
+  // Scan each field separately so URLs never swallow neighboring CSV indicators.
+  // A quoted field may contain commas. JSON strings are already delimited by rx.
+  function* columns(line){
+    if(!line.includes(',') || line.startsWith('{') || /^\[\s*["{]/.test(line)){yield line;return}
+    let start=0,quoted=false;
+    for(let j=0;j<line.length;j++){
+      if(line[j]==='"'){
+        if(quoted&&line[j+1]==='"'){j++;continue}
+        quoted=!quoted;
+      }else if(!quoted&&line[j]===','){
+        yield line.slice(start,j).trim();start=j+1;
+      }
+    }
+    yield line.slice(start).trim();
+  }
   function parse(str,limit=3000){
     const found=new Map();let total=0,ignored=0,skipped=0;
     if(str.length>2100000)throw Error('請分批貼上，每批最多 2 百萬字元。');
@@ -45,12 +62,18 @@ const Intel = (() => {
     for(const input of str.split(/\r?\n/)){
       ++i;const line=refang(input.trim());if(!line||line.startsWith('#'))continue;
       if(i>60000) throw Error('單批最多 60,000 行，請分檔處理。');
-      const whole=line.length<4097&&!/\s/.test(line)&&!/[,";]/.test(line)?classify(line):null;
-      if(whole){add(whole,i);continue}
       let hits=0;
-      for(const m of line.matchAll(rx)){
-        if(m[0].length>4096)continue;
-        const v=classify(m[0]);if(v){hits++;add(v,i)}
+      for(const column of columns(line)){
+        if(!column)continue;
+        const cell=column.startsWith('"')&&column.endsWith('"')?column.slice(1,-1).replace(/""/g,'"'):column;
+        const hasSpace=/\s/.test(cell);
+        const whole=cell.length<4097&&!hasSpace&&!cell.includes('"')?classify(cell):null;
+        if(whole){hits++;add(whole,i);continue}
+        for(const m of cell.matchAll(rx)){
+          if(m[0].length>4096)continue;
+          const token=hasSpace&&/^https?:\/\//i.test(m[0])?m[0].replace(/[},。;!?，、)]+$/g,''):m[0];
+          const v=classify(token);if(v){hits++;add(v,i)}
+        }
       }
       if(!hits)ignored++;
     }
@@ -92,6 +115,36 @@ const Intel = (() => {
   function csvCell(x){let s=String(x??'');if(/^\s*[-+@=]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'}
   function exportRows(rows,safe=true){return rows.map(r=>({indicator:safe?defang(redacted(r)):r.value,type:r.type,matches:r.sources.join(' | '),status:r.status,count:r.n,lines:r.lines.join(' '),note:r.reason}))}
   function csv(rows){const keys=Object.keys(rows[0]);return '\ufeff'+[keys,...rows.map(r=>keys.map(k=>r[k]))].map(line=>line.map(csvCell).join(',')).join('\r\n')}
-  return {classify,refang,defang,parse,find,match,redacted,exportRows,csv,csvCell,hash}
+  // Counts only. Do not interpolate IOC values, source strings or raw input.
+  function breakdown(rows){
+    const counts=new Map(),states={hit:0,notice:0,miss:0,local:0,unknown:0};
+    let total=0,custom=0,publicMatches=0,overlap=0;
+    for(const r of rows){
+      total+=r.n;
+      counts.set(r.type,1+(counts.get(r.type)||0));states[r.status]++;
+      const watch=r.sources.some(s=>s==='自訂清單'||s==='示範清單');
+      const list=r.sources.some(s=>s==='PhishIndex'||s.startsWith('IPsum'));
+      if(watch)custom++;
+      if(list)publicMatches++;
+      if(watch&&list)overlap++;
+    }
+    return {total,unique:rows.length,custom,publicMatches,overlap,states,counts:[...counts].sort((a,b)=>b[1]-a[1])};
+  }
+  function summaryText(rows,sample){
+    const b=breakdown(rows);
+    return [sample?'SecTools Intel · 示範摘要（含模擬命中）':'SecTools Intel · 調查摘要',
+      '目前篩選共 '+b.unique+' 個指標，出現 '+b.total+' 次，重複 '+(b.total-b.unique)+' 次。',
+      b.counts.map(([k,n])=>k+' '+n).join('　'),
+      '命中 '+b.states.hit+'　需留意 '+b.states.notice+'　未命中 '+b.states.miss+'　保留位址 '+b.states.local+'　未涵蓋 '+b.states.unknown,
+      '公開清單收錄 '+b.publicMatches+'（含短網址服務）　'+(sample?'示範':'自訂')+'清單收錄 '+b.custom+'　兩者重疊 '+b.overlap,
+      '清單收錄不等於惡意，未命中也不代表安全。'].join('\n');
+  }
+  function sourceRange(text,line){
+    let start=0;
+    for(let i=1;i<line;i++){start=text.indexOf('\n',start)+1;if(!start)return null;}
+    const end=text.indexOf('\n',start);
+    return [start,end<0?text.length:end];
+  }
+  return {summaryText,breakdown,sourceRange,classify,refang,defang,parse,find,match,redacted,exportRows,csv,csvCell,hash}
 })();
 if(typeof module!=='undefined')module.exports=Intel;
