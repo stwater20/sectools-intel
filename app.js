@@ -266,9 +266,9 @@ $('sources').onclick=()=>{
    row.append(link(label,url),el('strong',f?nf(f.count):'—'),el('small',checked+period,f?.ok?'':'delayed'));list.append(row);
  }
  const hash=meta?.feeds.eset.detail;
- open('資料來源與涵蓋範圍',paragraph('台北時間每天 02:23、08:23、14:23、20:23 排程更新。以下是成功擷取時間，來源本身可能較久才更新。各來源可重疊。'),list,
+ open('資料來源與涵蓋範圍',paragraph('台北時間每天 02:23、08:23、14:23、20:23 排程更新。以下是成功擷取時間，來源本身可能較久才更新。各來源可重疊。'),link('查看自動更新紀錄','https://github.com/stwater20/sectools-intel/actions/workflows/pages.yml'),list,
    paragraph(meta?nf(meta.sizes.multiple)+' 個指標有兩個以上公開來源收錄。IPsum 收錄兩份清單重疊的 IPv4 時只標「需留意」，三份以上列為清單命中。':'目前無法驗證索引。'),
-   link('每週收錄量紀錄','data/weekly.json'),h('台灣歷史紀錄'),paragraph('僅核對完整網域，省略路徑、萬用字元及部分共用服務。歷史紀錄無法判斷域名目前的持有人或使用狀態。'),
+   link('每週收錄量紀錄','data/weekly.json'),h('台灣歷史紀錄'),paragraph('警政署 165 每月更新，數位產業署不定期更新。僅核對完整網域，省略路徑、萬用字元及部分共用服務。歷史紀錄無法判斷域名目前的持有人或使用狀態。'),
    paragraph('警政署 2026「165反詐騙諮詢專線_遭停止解析涉詐網站」及數位發展部數位產業署 2026「數位發展部數位產業署聲請詐騙網域名稱停止解析網址清單」依政府資料開放授權條款第 1 版釋出，遵守條款者得利用。'),
    link('政府資料開放授權條款與顯名聲明','data/NOTICE.txt'),
    h('檔案與網域'),paragraph(hash?.['.sha256']?'ESET 研究清單含 MD5 '+nf(hash['.md5'])+'、SHA-1 '+nf(hash['.sha1'])+'、SHA-256 '+nf(hash['.sha256'])+' 筆。同一檔案可能有三種雜湊。':'ESET 僅比對公開研究中的檔案雜湊。'),
