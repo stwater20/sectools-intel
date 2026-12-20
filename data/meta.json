@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "updated": "2026-12-20T06:17:00+00:00",
+  "count": 269810,
+  "counts": [
+    250248,
+    47,
+    38,
+    19477
+  ],
+  "sha256": "3ca383a5f4df8844fbc302dc0fc7a9d6e8fd3615d195a547ba9bf2250d78ec96",
+  "sources": [
+    "https://raw.githubusercontent.com/PhishIndex/phishindex-blocklist/main/Data/Malicious%20Domains/txt/all_domains.txt",
+    "https://raw.githubusercontent.com/PhishIndex/phishindex-blocklist/main/Data/IP%20Logger%20Domains/ip_logger_domains.txt",
+    "https://raw.githubusercontent.com/PhishIndex/phishindex-blocklist/main/Data/URL%20Shorteners/url_shorteners.txt",
+    "https://raw.githubusercontent.com/stamparm/ipsum/master/ipsum.txt"
+  ]
+}

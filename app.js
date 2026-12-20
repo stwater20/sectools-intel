@@ -1,0 +1,182 @@
+'use strict';
+const $=id=>document.getElementById(id);
+const el=(tag,msg,cls)=>{const node=document.createElement(tag);if(msg!=null)node.textContent=msg;if(cls)node.className=cls;return node};
+const btn=(label,fn,cls='outline')=>{const b=el('button',label,cls);b.type='button';b.onclick=fn;return b};
+const link=(label,url)=>{const a=el('a',label);a.href=url;a.target='_blank';a.rel='noopener noreferrer';return a};
+const nf=n=>n.toLocaleString('en-US');
+const types={all:'全部',hit:'清單命中',notice:'需留意',miss:'未命中',local:'保留位址',unknown:'未涵蓋'};
+const demo='hxxps://signin[.]example[.]org/verify\n192.0.2.14\nbit[.]ly\n44d88612fea8a8f36de82e1278abb02f\n192.0.2.14\niana.org';
+const exampleWatch=new Set(['signin.example.org','44d88612fea8a8f36de82e1278abb02f']);
+let buf=null,meta=null,watch=new Set(),rows=[],isDemo=true,filter='all',order='',invert=1,page=0,notes='',generation=0;
+const perPage=25;
+function notify(msg){$('notice').textContent=msg;$('notice').hidden=!msg}
+function open(title,...kids){
+  $('mt').textContent=title;$('body').replaceChildren(...kids);
+  if(!$('modal').open)$('modal').showModal();
+}
+function closeModal(){$('modal').close()}
+$('close').onclick=closeModal;
+$('modal').onclose=()=>$('body').replaceChildren();
+$('modal').onclick=e=>{if(e.target===$('modal')){const r=e.target.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)closeModal()}};
+function paragraph(msg){return el('p',msg)}
+const h=msg=>el('h3',msg);
+function toTime(s){return new Date(s).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false})}
+async function load(){
+  try{
+    const m=await fetch('data/meta.json',{cache:'no-cache'}).then(r=>r.json());
+    const b=new Uint8Array(await fetch('data/index.bin?v='+m.sha256,{cache:'default'}).then(r=>{if(!r.ok)throw Error();return r.arrayBuffer()}));
+    const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',b)),n=>n.toString(16).padStart(2,'0')).join('');
+    if(m.version!==1||b.length!==m.count*17||digest!==m.sha256)throw Error();
+    meta=m;buf=b;
+    $('kpi').textContent=nf(m.count);$('phCount').textContent=nf(m.count-m.counts[3]);$('ipCount').textContent=nf(m.counts[3]);
+    $('fresh').textContent=toTime(m.updated)+' 更新 · 台北';
+    $('state').textContent=(Date.now()-Date.parse(m.updated)>48*3600000?'索引超過 48 小時':'公開情資索引');
+  }catch{
+    $('state').textContent='無法驗證公開索引';$('fresh').textContent='重新整理頁面再試';
+    $('kpi').textContent='—';
+  }
+}
+const loaded=load();
+function shown(){
+ const q=$('q').value.trim().toLowerCase();
+ const rr=rows.filter(r=>(filter==='all'||filter===r.status)&&(!q||[r.value,Intel.defang(r.value),r.type,...r.sources].join(' ').toLowerCase().includes(q)));
+ if(order)rr.sort((a,b)=>invert*(order==='n'?a.n-b.n:String(a[order]).localeCompare(String(b[order]),'zh-TW')));
+ return rr;
+}
+function render(){
+ $('resultTitle').textContent=isDemo?'比對範例':'比對結果';
+ $('summary').textContent=notes;
+ $('footnote').textContent=isDemo?'示範清單含兩筆模擬命中，不代表真實威脅。點選任一列查看依據。':'比對以完整主機名稱為準。清單未命中不代表安全。';
+ const result=shown();$('export').disabled=!result.length;
+ const tabs=$('filters');tabs.replaceChildren();
+ for(const [key,label] of Object.entries(types)){
+   const n=key==='all'?rows.length:rows.filter(r=>r.status===key).length;
+   if(!n&&key!=='all')continue;
+   const b=btn(label,()=>{page=0;filter=key;render();$('filters').querySelector('[aria-pressed=true]')?.focus({preventScroll:true})},'');
+   b.append(el('span',n));b.setAttribute('aria-pressed',key===filter);tabs.append(b);
+ }
+ const table=el('table');table.setAttribute('aria-label','指標結果');const tr=table.createTHead().insertRow();
+ for(const [k,v] of [['value','威脅指標'],['type','類型'],['status','比對結果'],['sources','來源'],['n','次數'],['','']]){
+   const th=el('th');if(k)th.append(btn(v+(order===k?(invert===1?' ↑':' ↓'):''),()=>{invert=order===k?-invert:1;order=k;page=0;render()},''));tr.append(th)
+ }
+ const block=table.createTBody();
+ for(const r of result.slice(page*perPage,(page+1)*perPage)){
+   const tr=block.insertRow();tr.onclick=()=>detail(r);
+   const val=btn(Intel.defang(Intel.redacted(r)),()=>{},'indicator');
+   tr.insertCell().append(val);
+   tr.insertCell().append(el('span',r.type,'tag'));
+   tr.insertCell().append(el('span',types[r.status],'status '+r.status));
+   tr.insertCell().append(el('span',r.sources.join(' · ')||'—','src'));
+   tr.insertCell().textContent=r.n;
+   tr.insertCell().append(el('span','›','details'));
+ }
+ $('resultList').replaceChildren(result.length?table:paragraphEmpty());
+ const pg=$('paging');pg.replaceChildren();
+ if(result.length>perPage){
+   const flip=n=>{page+=n;render();$('results').scrollIntoView({block:'start'})};
+   const prev=btn('上一頁',()=>flip(-1)),next=btn('下一頁',()=>flip(1));
+   prev.disabled=!page;next.disabled=(page+1)*perPage>=result.length;
+   pg.append(prev,el('span',(page+1)+' / '+Math.ceil(result.length/perPage)),next)
+ }
+}
+function paragraphEmpty(){return el('p',!rows.length?'貼上內容或載入範例，開始第一筆比對。':'這組條件沒有符合的指標，請調整搜尋或篩選。','empty')}
+function resetView(){filter='all';order='';page=0;$('q').value=''}
+$('q').oninput=()=>{page=0;render()};
+function editor(){
+ const s=$('paste').value;
+ $('size').textContent=s.length?nf(s.length)+' 字元':'TXT / CSV / JSON · 2 MB';
+ const n=Math.min(60000,Math.max(6,s.split('\n').length));$('gutter').textContent=Array.from({length:n},(_,i)=>i+1).join('\n');
+ $('gutter').scrollTop=$('paste').scrollTop;
+}
+$('paste').onscroll=()=>{$('gutter').scrollTop=$('paste').scrollTop};
+function change(){
+ generation++;$('run').disabled=false;notify('');editor();
+ if(rows.length){rows=[];isDemo=false;notes='';resetView();render()}
+}
+$('paste').oninput=change;
+async function run(example=false,jump=true){
+ const seq=++generation;
+ const raw=example?demo:$('paste').value;
+ if(!raw.trim()){notify('請先輸入一筆指標或載入範例。');$('paste').focus();return}
+ notify('');$('run').disabled=true;
+ try{
+   const parsed=Intel.parse(raw);
+   if(!parsed.rows.length){notify('未找到支援的指標。請檢查格式或參考範例。');return}
+   await loaded;if(generation!==seq)return;
+   const out=[];
+   for(let i=0;i<parsed.rows.length;i+=128){
+     if(generation!==seq)return;
+     out.push(...await Promise.all(parsed.rows.slice(i,i+128).map(r=>Intel.match(r,buf,example?exampleWatch:watch,example))));
+   }
+   if(generation!==seq)return;
+   isDemo=example;rows=out;resetView();
+   notes=nf(rows.length)+' 個不重複指標 · '+nf(rows.reduce((s,r)=>s+r.n-1,0))+' 筆重複';
+   if(parsed.ignored)notes+=' · '+nf(parsed.ignored)+' 行未辨識';
+   notify([parsed.skipped?'已達 3,000 個指標上限，請拆分檔案後再比對。':'',!buf?'索引載入失敗，僅顯示本機清單和可辨識的欄位。':''].filter(Boolean).join(' '));
+   render();
+   if(jump&&$('results').getBoundingClientRect().top>innerHeight*.63)$('results').scrollIntoView({block:'start',behavior:'smooth'});
+ }catch(e){notify(e.message)}
+ finally{if(generation===seq)$('run').disabled=false}
+}
+$('run').onclick=()=>run();
+$('paste').onkeydown=e=>{if((e.ctrlKey||e.metaKey)&&e.key==='Enter'){e.preventDefault();run()}};
+$('sample').onclick=()=>{$('paste').value=demo;change();run(true)};
+$('clear').onclick=()=>{$('paste').value='';change();rows=[];notes='';isDemo=false;resetView();render();$('paste').focus()};
+async function fileToText(f){
+ if(!f||f.size>2000000)throw Error('請選擇小於 2 MB 的文字檔。');
+ const t=await f.text();if(t.includes('\0'))throw Error('請使用 UTF-8 文字檔。');return t
+}
+async function readFile(f){if(!f)return;try{$('paste').value=await fileToText(f);change();$('paste').focus()}catch(e){notify(e.message)}}
+$('import').onclick=()=>$('files').click();
+$('files').onchange=e=>{readFile(e.target.files[0]);e.target.value=''};
+$('work').ondragover=e=>{e.preventDefault();$('work').classList.add('drop')};
+$('work').ondragleave=()=>$('work').classList.remove('drop');
+$('work').ondrop=e=>{e.preventDefault();$('work').classList.remove('drop');readFile(e.dataTransfer.files[0])};
+$('custom').onclick=()=>{
+ const a=el('textarea');a.value=Array.from(watch).join('\n');a.placeholder='每行一個網域、IP、完整網址或雜湊…';a.spellcheck=false;a.setAttribute('aria-label','自訂清單');
+ const status=paragraph('');status.setAttribute('role','alert');
+ const picker=el('input');picker.type='file';picker.accept='.txt,.csv,.json,.tsv';picker.hidden=true;
+ picker.onchange=async()=>{try{a.value=await fileToText(picker.files[0])}catch(e){status.textContent=e.message}picker.value=''};
+ const actions=el('div',null,'row');
+ const apply=()=>{
+  try{
+   const parsed=Intel.parse(a.value,20000);
+   if(parsed.skipped)throw Error('自訂清單最多 20,000 個不重複指標。');
+   if(a.value.trim()&&!parsed.rows.length)throw Error('找不到支援的指標。');
+   watch=new Set(parsed.rows.map(x=>x.value));
+   $('customLabel').textContent=watch.size?'自訂清單 · '+nf(watch.size)+' 筆':'加入自訂比對清單';
+   closeModal();if($('paste').value.trim())run(false,false)
+  }catch(e){status.textContent=e.message}
+ };
+ actions.append(btn('選取檔案',()=>picker.click()),btn('移除清單',()=>{a.value='';apply()}),btn('套用清單',apply,'primary'));
+ open('自訂比對清單',paragraph('清單會取代之前的內容，只保存在這個分頁。完整網址須完全相符，網域則比對完整主機名稱。'),a,picker,status,actions);
+};
+function detail(r){
+ const val=el('code',Intel.defang(Intel.redacted(r)));const actions=el('div',null,'row');
+ let revealed=false;
+ if(r.type==='URL')actions.append(btn('顯示完整內容',e=>{revealed=!revealed;val.textContent=Intel.defang(revealed?r.value:Intel.redacted(r));e.currentTarget.textContent=revealed?'隱藏路徑':'顯示完整內容'}));
+ actions.append(btn('複製顯示內容',async e=>{const b=e.currentTarget;try{await navigator.clipboard.writeText(val.textContent);b.textContent='已複製'}catch{b.textContent='請手動複製'}}));
+ const kids=[el('span',types[r.status],'status '+r.status),val,actions,h('判讀依據'),paragraph(r.reason),paragraph((r.sources.join('、')||'無命中來源')+'　·　出現 '+r.n+' 次　·　原文第 '+r.lines.join('、')+' 行'+(r.n>10?'（最多列出十行）':''))];
+ if(r.flags?.length)kids.push(paragraph('補充特徵　'+r.flags.join('、')));
+ if(!r.private&&r.status!=='local'&&!isDemo){
+    const item=r.host||r.value;
+    const vt='https://www.virustotal.com/gui/'+(r.type.startsWith('IP')||/^[\d.]+$/.test(item)||item.includes(':')?'ip-address':r.host?'domain':'file')+'/'+encodeURIComponent(item);
+    kids.push(btn('選擇外部查詢 ↗',()=>open('將離開本機分析',paragraph('點選下方連結會將這個主機名稱、IP 或雜湊交給 VirusTotal，可能成為社群可查詢的資料。請勿傳送機密或個人資料。網址只取主機名稱。'),el('code',Intel.defang(item)),link('同意並前往 VirusTotal ↗',vt),btn('返回詳細資料',()=>detail(r))),'link'));
+ }
+ open(r.type+' 指標詳情',...kids);
+}
+$('export').onclick=()=>{
+ const safe=el('input');safe.type='checkbox';safe.checked=true;
+ const label=el('label');label.append(safe,' 中和連結，隱藏網址路徑、參數及帳密');
+ const exportFile=fmt=>{
+  const data=Intel.exportRows(shown(),safe.checked);
+  const blob=new Blob([fmt==='csv'?Intel.csv(data):JSON.stringify(data,null,2)],{type:fmt==='csv'?'text/csv;charset=utf-8':'application/json'});
+  const u=URL.createObjectURL(blob);const a=el('a');a.href=u;a.download='sectools-'+(isDemo?'sample-':'')+'ioc.'+fmt;a.click();setTimeout(()=>URL.revokeObjectURL(u),15000);closeModal()
+ };
+ const choices=el('div',null,'row');choices.append(btn('下載 CSV',()=>exportFile('csv'),'primary'),btn('下載 JSON',()=>exportFile('json')));
+ open('匯出'+(isDemo?'範例':'篩選結果'),paragraph('包含所有符合目前條件的 '+shown().length+' 筆指標。即使遮罩後，IP 與網域仍可能具有敏感性。'),label,choices)
+};
+$('help').onclick=()=>open('如何比對指標',h('01　貼入或匯入'),paragraph('接受 UTF-8 純文字、CSV、JSON 或日誌，每批 2 MB 以內，最多 3,000 個不同的指標。支援 IPv4、IPv6、網域、HTTP(S)、MD5、SHA-1、SHA-256 和常見的 hxxp、[.] 寫法。'),h('02　核對來源'),paragraph('按下開始比對或 ⌘ / Ctrl + Enter。網址會抽出主機名稱比對，不會連線到該網址。雜湊與 IPv6 需另加自訂清單。點選結果可看來源及行號。'),h('03　匯出與清除'),paragraph('選擇狀態或搜尋字詞後匯出。清空輸入不會移除自訂清單，請另按移除清單或重新整理分頁。'));
+$('privacy').onclick=()=>open('本機處理範圍',paragraph('本頁僅下載靜態程式與公開情資索引。文字、檔案和自訂清單只在分頁內處理，不會寫進網址、瀏覽器資料庫或分析服務。'),paragraph('只有在你確認並點選外部查詢時，選定的主機名稱、IP 或雜湊才會交給該服務。下載檔與剪貼簿請自行保管。'));
+$('sources').onclick=()=>open('資料來源與涵蓋範圍',paragraph(meta?'本次索引時間　'+new Date(meta.updated).toLocaleString('zh-TW',{timeZone:'Asia/Taipei'})+'（台北）':'公開索引未就緒。'),link('PhishIndex ↗','https://github.com/PhishIndex/phishindex-blocklist'),paragraph(meta?'惡意網域 '+nf(meta.counts[0])+' 筆、IP 記錄服務 '+meta.counts[1]+' 筆、短網址服務 '+meta.counts[2]+' 筆。只比對完整主機名稱，不推論父網域或其他子網域。':'網域與短網址清單。'),link('IPsum ↗','https://github.com/stamparm/ipsum'),paragraph('只收錄至少三份來源提及的公開 IPv4。次數代表重疊來源數，不等於惡意機率。'),paragraph('索引約每六小時重建，保留來源識別與 SHA-256 的前 128 位元。經過正規化及去重，含 PhishDestroy、PhishTank 與 URLAbuse 等上游資料。'),link('URLAbuse · CC BY 4.0 ↗','https://creativecommons.org/licenses/by/4.0/'),link('PhishIndex 授權','data/PhishIndex-LICENSE.txt'),link('其他授權','data/external_licenses.txt'));
+editor();run(true,false);

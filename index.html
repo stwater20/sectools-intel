@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IOC 威脅指標比對｜SecTools Intel</title>
+<meta name="description" content="在瀏覽器整理可疑網址、網域、IP 與雜湊。批次比對 PhishIndex、IPsum 與自訂清單，保留原文行號，匯出遮罩報表。">
+<link rel="icon" href="brand.svg"><link rel="canonical" href="https://intel.sectools.tw/">
+<link rel="stylesheet" href="style.css"><script src="core.js" defer></script><script src="app.js" defer></script>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" class="sprite" aria-hidden="true">
+<symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.4"/><path d="M9 9a3 3 0 1 1 4.4 2.65c-1.15.55-1.4 1.15-1.4 2.35m0 3h.01"/></symbol>
+<symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 2 4 5v7q.2 6 8 10 7.8-4 8-10V5zM8.5 12l2.4 2.5 4.6-5"/></symbol>
+<symbol id="i-list" viewBox="0 0 24 24"><path d="M3 5h2m4 0h12M3 12h2m4 0h12M3 19h2m4 0h12"/></symbol>
+<symbol id="i-file" viewBox="0 0 24 24"><path d="M5 3h9l5 5v13H5zM14 3v6h5m-7 9v-6m-3 3 3-3 3 3"/></symbol>
+<symbol id="i-db" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8.5" ry="3.5"/><path d="M3.5 5v14a8.5 3.5 0 0 0 17 0V5m-17 7a8.5 3.5 0 0 0 17 0"/></symbol>
+<symbol id="i-right" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+<symbol id="i-search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/></symbol>
+<symbol id="i-down" viewBox="0 0 24 24"><path d="M4 15v5h16v-5m-8-12v12m-5-5 5 5 5-5"/></symbol>
+<symbol id="i-x" viewBox="0 0 24 24"><path d="m5 5 14 14M19 5 5 19"/></symbol>
+<symbol id="i-cross" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 1v4m0 14v4M1 12h4m14 0h4"/></symbol>
+</svg>
+<header><div class="wrap top">
+<a class="brand" href="./"><img src="brand.svg" alt="" width="39" height="39">SecTools<span>Intel</span></a>
+<nav aria-label="服務導覽"><a href="https://cve.sectools.tw/">漏洞情報</a><a href="https://news.sectools.tw/">資安新聞</a><a aria-current="page" href="./">IOC 比對</a><a href="https://logs.sectools.tw/">日誌分析</a></nav>
+<button type="button" class="link" id="help"><svg><use href="#i-help"/></svg>使用說明</button>
+</div></header>
+<main class="wrap">
+<section class="headline"><div><div class="eyebrow">THREAT INTELLIGENCE</div><h1>威脅指標比對</h1><p>從可疑訊息中擷取 IP、網域、網址與檔案雜湊，批次核對情資清單。</p></div>
+<button class="shield" id="privacy"><svg><use href="#i-shield"/></svg>本機分析・不傳送輸入內容</button></section>
+<div class="bench">
+<section class="work card" id="work"><div class="work-title"><h2><svg><use href="#i-list"/></svg>待分析內容</h2><div class="row"><button class="link accent" id="sample">載入範例</button><i></i><button class="link" id="clear">清空</button></div></div>
+<div class="editor"><div id="gutter" aria-hidden="true">1<br>2<br>3<br>4<br>5</div>
+<textarea aria-label="待分析文字或指標" id="paste" spellcheck="false" autocomplete="off" autocapitalize="off" wrap="off" placeholder="貼上文字、單筆指標，或將檔案拖曳到這裡…&#10;&#10;203.0.113.42&#10;hxxps://example[.]org/login&#10;alert.example.net"></textarea></div>
+<div class="work-controls"><button class="link" id="import"><svg><use href="#i-file"/></svg>匯入檔案</button><span id="size">TXT / CSV / JSON · 2 MB</span><button class="primary" id="run">開始比對<svg><use href="#i-right"/></svg></button></div></section>
+<aside class="source card">
+<div class="scope" aria-hidden="true"><img src="scope.svg" alt=""></div>
+<div class="source-head"><span class="pulse"></span><span id="state">載入公開情資</span></div>
+<strong id="kpi">—</strong><span class="unit"> 筆指標</span>
+<div id="lists"><div><span>PhishIndex</span><b id="phCount">—</b></div><div><span>IPsum</span><b id="ipCount">—</b></div></div>
+<div class="source-time"><span id="fresh">驗證資料中…</span><button id="sources">資料來源 ↗</button></div>
+<button id="custom" class="custom"><svg><use href="#i-db"/></svg><span id="customLabel">加入自訂比對清單</span><span>＋</span></button>
+</aside></div>
+<input type="file" id="files" accept=".txt,.csv,.json,.log,.tsv" hidden>
+<div class="notice" id="notice" role="status" hidden></div>
+<section id="results">
+<div class="resultTop"><h2 id="resultTitle">比對範例</h2><span id="summary"></span>
+<button class="outline" id="export"><svg><use href="#i-down"/></svg>匯出結果</button></div>
+<div class="card tableCard">
+<div class="tools"><div id="filters" role="group" aria-label="依狀態篩選"></div>
+<label class="find"><svg><use href="#i-search"/></svg><input type="search" id="q" placeholder="搜尋指標或來源" aria-label="搜尋指標或來源"></label></div>
+<div id="resultList"><p class="empty">正在讀取範例…</p></div><div id="paging"></div>
+</div>
+<p class="footnote" id="footnote"></p>
+</section>
+</main>
+<footer class="wrap"><span>SecTools Intel</span><span>資料來自 PhishIndex 與 IPsum</span><a href="https://tools.sectools.tw/">更多資安工具 ↗</a></footer>
+<dialog id="modal" aria-labelledby="mt"><div class="modalTop"><h2 id="mt"></h2><button id="close" class="link" aria-label="關閉"><svg><use href="#i-x"/></svg></button></div><div id="body"></div></dialog><noscript>需要啟用 JavaScript 才能執行本機分析。</noscript>
+</body></html>

@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 238 204" fill="none">
+<defs>
+<pattern id="dots" width="10" height="10" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r=".9" fill="#9ecbd7" opacity=".22"/></pattern>
+<linearGradient id="beam" x1=".2" y1="1" x2=".93" y2=".1"><stop stop-color="#71e3cb" stop-opacity=".03"/><stop offset="1" stop-color="#71e3cb" stop-opacity=".47"/></linearGradient>
+<g id="pt"><circle r="3" fill="#acf1df"/><circle r="7" stroke="#acf1df" opacity=".38"/></g>
+<g id="alert"><circle r="4" fill="#ff8b47"/><circle r="8" stroke="#ff8b47"/><circle r="13" stroke="#ff8b47" opacity=".3"/></g>
+</defs>
+<path fill="url(#dots)" d="M0 0h238v204H0z"/>
+<g transform="translate(131 92)" stroke="#a4e5e2" stroke-width=".75">
+<g opacity=".34"><circle r="94"/><circle r="80" stroke-dasharray="2 3"/><circle r="64"/><circle r="41"/><circle r="21"/><path d="M-110 0h220M0-106v212M-67 67 67-67M-67-67 67 67" stroke-dasharray="4 3"/></g>
+<path d="M0 0 -6-94A94 94 0 0 1 82-46Z" fill="url(#beam)" stroke="none"/><path d="M0 0 82-46" stroke-width="1.5"/>
+<circle r="4" fill="#b8f3ef"/><circle r="91" stroke-dasharray="1 12" stroke-width="5" opacity=".62"/>
+<g stroke="none"><use href="#pt" x="-22" y="-34"/><use href="#pt" x="12" y="60"/><use href="#pt" x="53" y="12"/><use href="#pt" x="-67" y="8"/><use href="#pt" x="1" y="-73"/><use href="#alert" x="35" y="-31"/><use href="#alert" x="-29" y="33"/></g>
+<path d="m45-41 20-20h32M-39 43-59 63h-29" stroke="#ffa569"/>
+</g></svg>
